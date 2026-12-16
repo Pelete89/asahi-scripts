@@ -24,6 +24,12 @@ if [ -z "$DTBS" ]; then
     exit 1
 fi
 
+# If ${DTBS} is a directory expand it to include dtbs from all Apple silicon
+# macs.
+if [ -d "$DTBS" ]; then
+    DTBS="${DTBS}/apple/t6*.dtb ${DTBS}/apple/t81*.dtb"
+fi
+
 umount=false
 
 m1n1config=/run/m1n1.conf
@@ -35,7 +41,7 @@ if [ -e "$CONFIG" ]; then
         case "$line" in
             "") ;;
             \#*) ;;
-            chosen.*=*|display=*)
+            chosen.*=*|display=*|mitigations=*)
                 echo "$line" >> "$m1n1config"
                 info "  Option: $line"
                 ;;
@@ -53,10 +59,17 @@ if [ -z "$TARGET" ]; then
 fi
 
 cat "$M1N1" $DTBS >"${TARGET}.new"
-gzip -c "$U_BOOT" >>"${TARGET}.new"
+gzip -nc "$U_BOOT" >>"${TARGET}.new"
 cat "$m1n1config" >>"${TARGET}.new"
 
-[ -e "$TARGET" ] && mv -f "$TARGET" "${TARGET}.old"
+if [ -e "$TARGET" ]; then
+    # clobber "${TARGET}.old" only if "$TARGET" changes, use sha512sum to
+    # avoid dependency on diffutils
+    SHA512_CUR=$(sha512sum "$TARGET"     | cut -d' ' -f1)
+    SHA512_NEW=$(sha512sum "$TARGET.new" | cut -d' ' -f1)
+    [ "$SHA512_CUR" != "$SHA512_NEW" ] && cp --preserve=timestamps -f "$TARGET" "${TARGET}.old"
+fi
+
 mv -f "${TARGET}.new" "$TARGET"
 
 echo "m1n1 updated at ${TARGET}"
